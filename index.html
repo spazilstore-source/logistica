@@ -1,0 +1,857 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CD Emballerge | Controle Logístico</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- jsPDF & AutoTable para geração de Relatório PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    html, body {
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Notificação Toast (sem alert()) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- CABEÇALHO SIMPLES E OBJETIVO -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      
+      <!-- Identidade -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center text-slate-950 shrink-0 shadow">
+          <i data-lucide="package" class="w-6 h-6 stroke-[2.5]"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">CD EMBALLERGE</h1>
+          <p class="text-[11px] sm:text-xs text-slate-400">Controle de Caminhões &amp; Inventário</p>
+        </div>
+      </div>
+
+      <!-- Filtro de Data Início/Fim e Botão PDF -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5">
+          <span class="text-[11px] font-semibold text-slate-400 mr-1.5">De:</span>
+          <input type="date" id="start-date" onchange="handleDateChange('start')" class="bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none cursor-pointer">
+        </div>
+
+        <div class="flex items-center bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5">
+          <span class="text-[11px] font-semibold text-slate-400 mr-1.5">Até:</span>
+          <input type="date" id="end-date" onchange="handleDateChange('end')" class="bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none cursor-pointer">
+        </div>
+
+        <button onclick="generatePDFReport()" class="inline-flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl shadow transition shrink-0">
+          <i data-lucide="file-down" class="w-4 h-4 stroke-[2.5]"></i>
+          <span>Gerar PDF</span>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-5 space-y-5">
+
+    <!-- RESUMO RÁPIDO DO PERÍODO SELECIONADO -->
+    <section class="grid grid-cols-3 gap-2.5 sm:gap-4">
+      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm">
+        <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase">Recebimentos</span>
+        <div class="flex items-baseline justify-between mt-1">
+          <p id="stat-rec" class="text-xl sm:text-2xl font-extrabold text-blue-600">0</p>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">caminhões</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm">
+        <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase">Expedições</span>
+        <div class="flex items-baseline justify-between mt-1">
+          <p id="stat-exp" class="text-xl sm:text-2xl font-extrabold text-emerald-600">0</p>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">caminhões</span>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm">
+        <span class="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase">Total em Estoque</span>
+        <div class="flex items-baseline justify-between mt-1">
+          <p id="stat-inv" class="text-xl sm:text-2xl font-extrabold text-amber-600">0</p>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">unid / fardos</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- NAVEGAÇÃO EM 2 ABAS PRINCIPAIS -->
+    <div class="flex bg-slate-200/80 p-1 rounded-2xl">
+      <button onclick="switchTab('trucks')" id="tab-btn-trucks" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-2">
+        <i data-lucide="truck" class="w-4 h-4 text-amber-600"></i>
+        <span>Caminhões (Recebimento / Expedição)</span>
+      </button>
+      <button onclick="switchTab('inventory')" id="tab-btn-inventory" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-2">
+        <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-600"></i>
+        <span>Inventário (Item e Quantidade)</span>
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SEÇÃO 1: CAMINHÕES (RECEBIMENTO E EXPEDIÇÃO)                        -->
+    <!-- =================================================================== -->
+    <section id="section-trucks" class="space-y-4">
+      
+      <!-- Formulário de Cadastro Rápido de Caminhão -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <h2 class="text-sm sm:text-base font-bold text-slate-800 mb-3 flex items-center gap-2">
+          <i data-lucide="plus-circle" class="w-4 h-4 text-amber-500"></i>
+          Cadastrar Movimentação de Caminhão
+        </h2>
+        <form onsubmit="addTruck(event)" class="space-y-3">
+          <!-- Dados Gerais do Veículo -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Operação *</label>
+              <select id="truck-type" onchange="updatePartnerLabel()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:border-amber-500 focus:outline-none">
+                <option value="Expedição">Expedição (Saída)</option>
+                <option value="Recebimento">Recebimento (Entrada)</option>
+              </select>
+            </div>
+            <div>
+              <label id="truck-partner-label" class="block text-xs font-semibold text-slate-600 mb-1">Cliente *</label>
+              <input type="text" id="truck-partner" required placeholder="Nome do Cliente" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm focus:border-amber-500 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Placa *</label>
+              <input type="text" id="truck-plate" required placeholder="ABC-1D23" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm uppercase font-semibold focus:border-amber-500 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Motorista / Transportadora *</label>
+              <input type="text" id="truck-driver" required placeholder="Ex: João / TransSul" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm focus:border-amber-500 focus:outline-none">
+            </div>
+          </div>
+
+          <!-- Lista Dinâmica de Materiais / Caixas de Papelão no mesmo caminhão -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700">Itens / Materiais do Caminhão (selecionados do inventário) *</span>
+              <button type="button" onclick="addTruckItemRow()" class="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Adicionar outro item</span>
+              </button>
+            </div>
+            <div id="truck-items-container" class="space-y-2">
+              <!-- Linhas de itens inseridas via JS -->
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit" class="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs sm:text-sm px-6 py-2.5 rounded-xl transition">
+              Salvar Caminhão
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Lista de Caminhões do Período Selecionado -->
+      <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-xs sm:text-sm font-bold text-slate-700">Registros do Período (<span id="label-date-trucks"></span>)</h3>
+          <span id="trucks-count-badge" class="text-xs font-semibold text-slate-500">0 veículos</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 bg-slate-50/50">
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-4">Tipo</th>
+                <th class="py-3 px-4">Cliente / Fornecedor</th>
+                <th class="py-3 px-4">Placa</th>
+                <th class="py-3 px-4">Motorista / Transp.</th>
+                <th class="py-3 px-4">Materiais (Itens e Qtd)</th>
+                <th class="py-3 px-4 text-right">Total Un.</th>
+                <th class="py-3 px-4 text-center">Status</th>
+                <th class="py-3 px-4 text-center">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="trucks-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm">
+              <!-- Linhas via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SEÇÃO 2: INVENTÁRIO SIMPLES (APENAS ITEM E QUANTIDADE)              -->
+    <!-- =================================================================== -->
+    <section id="section-inventory" class="hidden space-y-4">
+      
+      <!-- Formulário de Adição / Atualização de Item no Inventário -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <h2 class="text-sm sm:text-base font-bold text-slate-800 mb-3 flex items-center gap-2">
+          <i data-lucide="package-plus" class="w-4 h-4 text-amber-500"></i>
+          Lançar / Atualizar Item no Inventário
+        </h2>
+        <form onsubmit="addOrUpdateInventory(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nome do Item (Caixa de Papelão) *</label>
+            <input type="text" id="inv-item-name" required placeholder="Ex: Caixa Maleta Kraft 600x400x350mm" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm focus:border-amber-500 focus:outline-none">
+          </div>
+          <div class="flex gap-2 items-end">
+            <div class="flex-1">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Quantidade *</label>
+              <input type="number" id="inv-item-qty" min="0" required placeholder="1200" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold focus:border-amber-500 focus:outline-none">
+            </div>
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl transition shrink-0">
+              Salvar
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tabela de Inventário (Sem Endereço: Apenas Item e Quantidade) -->
+      <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-xs sm:text-sm font-bold text-slate-700">Posição de Inventário (<span id="label-date-inv"></span>)</h3>
+          <span id="inv-count-badge" class="text-xs font-semibold text-slate-500">0 itens</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 bg-slate-50/50">
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-4">Item (Caixa de Papelão)</th>
+                <th class="py-3 px-4 text-right">Quantidade</th>
+                <th class="py-3 px-4 text-center w-36">Ajuste Rápido</th>
+                <th class="py-3 px-4 text-center w-16">Excluir</th>
+              </tr>
+            </thead>
+            <tbody id="inventory-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm">
+              <!-- Linhas via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'emballerge_simples_v2';
+
+    // Data de hoje no formato YYYY-MM-DD
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset();
+      const local = new Date(now.getTime() - offset * 60 * 1000);
+      return local.toISOString().split('T')[0];
+    }
+
+    // Formatar YYYY-MM-DD para DD/MM/YYYY
+    function formatDateBR(isoDate) {
+      if (!isoDate) return '';
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    // Formatar intervalo de datas para exibição
+    function formatPeriodBR(startDate, endDate) {
+      if (startDate === endDate) return formatDateBR(startDate);
+      return `${formatDateBR(startDate)} a ${formatDateBR(endDate)}`;
+    }
+
+    // Validar que Data Início <= Data Fim ao alterar
+    function handleDateChange(changed) {
+      const startInput = document.getElementById('start-date');
+      const endInput = document.getElementById('end-date');
+      if (startInput.value && endInput.value && startInput.value > endInput.value) {
+        if (changed === 'start') {
+          endInput.value = startInput.value;
+        } else {
+          startInput.value = endInput.value;
+        }
+      }
+      renderAll();
+    }
+
+    // Verifica se uma data está dentro do intervalo selecionado
+    function isDateInRange(date, startDate, endDate) {
+      if (!date) return false;
+      if (startDate && date < startDate) return false;
+      if (endDate && date > endDate) return false;
+      return true;
+    }
+
+    // Dados iniciais de exemplo na data de hoje
+    function getDefaultData() {
+      const today = getTodayISO();
+      return {
+        trucks: [
+          {
+            id: 1,
+            date: today,
+            type: 'Recebimento',
+            partner: 'Klabin Papéis S.A.',
+            plate: 'RBD-4E21',
+            driver: 'Carlos Silva / TransPack',
+            items: [
+              { item: 'Chapa Papelão Ondulado BC 1200x1000mm', qty: 2400 },
+              { item: 'Caixa Maleta Kraft 600x400x350mm', qty: 1500 }
+            ],
+            status: 'Concluído'
+          },
+          {
+            id: 2,
+            date: today,
+            type: 'Expedição',
+            partner: 'Indústria Alimentícia Sul',
+            plate: 'FGH-9A10',
+            driver: 'Marcos Souza / Expresso Sul',
+            items: [
+              { item: 'Caixa Maleta Kraft 600x400x350mm', qty: 1800 },
+              { item: 'Caixa Corte e Vinco 400x300x200mm', qty: 950 }
+            ],
+            status: 'Em Doca'
+          }
+        ],
+        inventory: [
+          { id: 101, date: today, item: 'Caixa Maleta Kraft 600x400x350mm', qty: 4500 },
+          { id: 102, date: today, item: 'Caixa Corte e Vinco 400x300x200mm', qty: 3200 },
+          { id: 103, date: today, item: 'Chapa Papelão Ondulado BC 1200x1000mm', qty: 2400 }
+        ]
+      };
+    }
+
+    // Carregar e salvar estado no LocalStorage
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.trucks) && Array.isArray(parsed.inventory)) {
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.error('Erro ao carregar dados locais:', e);
+      }
+      return getDefaultData();
+    }
+
+    let state = loadState();
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('Erro ao salvar dados locais:', e);
+      }
+    }
+
+    // Notificação Toast visual (substitui alert())
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bg = type === 'error' ? 'bg-rose-600' : 'bg-slate-900 border border-slate-700';
+      toast.className = `${bg} text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center justify-between gap-2 transition-all duration-300 pointer-events-auto`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    // Alternar entre as abas Caminhões e Inventário
+    function switchTab(tab) {
+      const secTrucks = document.getElementById('section-trucks');
+      const secInv = document.getElementById('section-inventory');
+      const btnTrucks = document.getElementById('tab-btn-trucks');
+      const btnInv = document.getElementById('tab-btn-inventory');
+
+      if (tab === 'trucks') {
+        secTrucks.classList.remove('hidden');
+        secInv.classList.add('hidden');
+        btnTrucks.className = 'flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-2';
+        btnInv.className = 'flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-2';
+      } else {
+        secTrucks.classList.add('hidden');
+        secInv.classList.remove('hidden');
+        btnInv.className = 'flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-2';
+        btnTrucks.className = 'flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-2';
+      }
+    }
+
+    // Atualiza o rótulo de Cliente / Fornecedor conforme operação
+    function updatePartnerLabel() {
+      const type = document.getElementById('truck-type').value;
+      const label = document.getElementById('truck-partner-label');
+      const input = document.getElementById('truck-partner');
+      if (type === 'Recebimento') {
+        label.textContent = 'Fornecedor *';
+        input.placeholder = 'Nome do Fornecedor';
+      } else {
+        label.textContent = 'Cliente *';
+        input.placeholder = 'Nome do Cliente';
+      }
+    }
+
+    // =========================================================================
+    // LINHAS DINÂMICAS DE ITENS NO FORMULÁRIO DE CAMINHÃO (CAIXA DE SELEÇÃO)
+    // =========================================================================
+    function getUniqueInventoryItems() {
+      const map = new Map();
+      state.inventory.forEach(inv => {
+        const key = inv.item.trim().toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, { item: inv.item.trim(), qty: inv.qty });
+        } else {
+          map.get(key).qty += inv.qty;
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    function buildInventoryOptionsHTML(selectedItem = '') {
+      const items = getUniqueInventoryItems();
+      if (items.length === 0) {
+        return `<option value="">-- Cadastre itens primeiro na aba Inventário --</option>`;
+      }
+      const placeholder = `<option value="">Selecione um item do inventário...</option>`;
+      const options = items.map(inv => {
+        const selected = inv.item.toLowerCase() === selectedItem.toLowerCase() ? 'selected' : '';
+        return `<option value="${inv.item.replace(/"/g, '&quot;')}" ${selected}>${inv.item} (Saldo: ${inv.qty.toLocaleString('pt-BR')} un.)</option>`;
+      }).join('');
+      return placeholder + options;
+    }
+
+    function refreshAllTruckItemSelects() {
+      document.querySelectorAll('#truck-items-container .truck-item-name').forEach(select => {
+        const currentVal = select.value;
+        select.innerHTML = buildInventoryOptionsHTML(currentVal);
+      });
+    }
+
+    function addTruckItemRow(itemName = '', itemQty = '') {
+      const container = document.getElementById('truck-items-container');
+      const row = document.createElement('div');
+      row.className = 'truck-item-row flex flex-col sm:flex-row gap-2 items-stretch sm:items-center';
+      row.innerHTML = `
+        <select required class="truck-item-name flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-medium focus:border-amber-500 focus:outline-none">
+          ${buildInventoryOptionsHTML(itemName)}
+        </select>
+        <div class="flex gap-2 items-center">
+          <input type="number" min="1" required value="${itemQty}" placeholder="Qtd (un.)" class="truck-item-qty w-full sm:w-32 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold focus:border-amber-500 focus:outline-none">
+          <button type="button" onclick="removeTruckItemRow(this)" title="Remover item" class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `;
+      container.appendChild(row);
+      lucide.createIcons();
+    }
+
+    function removeTruckItemRow(btn) {
+      const container = document.getElementById('truck-items-container');
+      if (container.querySelectorAll('.truck-item-row').length <= 1) {
+        showToast('O caminhão precisa ter pelo menos 1 item.', 'error');
+        return;
+      }
+      btn.closest('.truck-item-row').remove();
+    }
+
+    function resetTruckItemRows() {
+      const container = document.getElementById('truck-items-container');
+      container.innerHTML = '';
+      addTruckItemRow();
+    }
+
+    // =========================================================================
+    // CAMINHÕES (RECEBIMENTO / EXPEDIÇÃO COM BAIXA/ENTRADA NO INVENTÁRIO)
+    // =========================================================================
+    function addTruck(e) {
+      e.preventDefault();
+      const date = document.getElementById('end-date').value || getTodayISO();
+      const type = document.getElementById('truck-type').value;
+      const partner = document.getElementById('truck-partner').value.trim();
+      const plate = document.getElementById('truck-plate').value.trim().toUpperCase();
+      const driver = document.getElementById('truck-driver').value.trim();
+
+      const rows = document.querySelectorAll('#truck-items-container .truck-item-row');
+      const items = [];
+      rows.forEach(row => {
+        const name = row.querySelector('.truck-item-name').value.trim();
+        const qty = Number(row.querySelector('.truck-item-qty').value);
+        if (name && qty > 0) {
+          items.push({ item: name, qty });
+        }
+      });
+
+      if (!partner || !plate || !driver || items.length === 0) {
+        showToast('Preencha todos os campos e selecione ao menos 1 item.', 'error');
+        return;
+      }
+
+      // Agrupa quantidades por item para validar saldo na Expedição
+      const qtyByItem = {};
+      items.forEach(it => {
+        const key = it.item.toLowerCase();
+        qtyByItem[key] = (qtyByItem[key] || 0) + it.qty;
+      });
+
+      if (type === 'Expedição') {
+        for (const [key, neededQty] of Object.entries(qtyByItem)) {
+          const matchingRecords = state.inventory.filter(i => i.item.trim().toLowerCase() === key);
+          const availableQty = matchingRecords.reduce((sum, i) => sum + i.qty, 0);
+          if (availableQty < neededQty) {
+            const displayName = matchingRecords[0]?.item || key;
+            showToast(`Saldo insuficiente de "${displayName}". Disponível: ${availableQty.toLocaleString('pt-BR')} un.`, 'error');
+            return;
+          }
+        }
+
+        // Subtrai a quantidade expedida do inventário
+        for (const [key, qtyToSubtract] of Object.entries(qtyByItem)) {
+          let remaining = qtyToSubtract;
+          const matchingRecords = state.inventory.filter(i => i.item.trim().toLowerCase() === key);
+          for (const inv of matchingRecords) {
+            if (remaining <= 0) break;
+            const deduct = Math.min(inv.qty, remaining);
+            inv.qty -= deduct;
+            remaining -= deduct;
+          }
+        }
+      } else if (type === 'Recebimento') {
+        // Soma a quantidade recebida ao inventário
+        for (const [key, qtyToAdd] of Object.entries(qtyByItem)) {
+          const existing = state.inventory.find(i => i.item.trim().toLowerCase() === key);
+          if (existing) {
+            existing.qty += qtyToAdd;
+          }
+        }
+      }
+
+      state.trucks.unshift({
+        id: Date.now(),
+        date,
+        type,
+        partner,
+        plate,
+        driver,
+        items,
+        status: 'Aguardando'
+      });
+
+      saveState();
+      document.getElementById('truck-partner').value = '';
+      document.getElementById('truck-plate').value = '';
+      document.getElementById('truck-driver').value = '';
+      resetTruckItemRows();
+      renderAll();
+
+      const stockMsg = type === 'Expedição' ? ' Saldo subtraído do inventário!' : ' Saldo somado ao inventário!';
+      showToast(`Caminhão ${plate} (${type}) registrado!${stockMsg}`);
+    }
+
+    function cycleTruckStatus(id) {
+      const order = ['Aguardando', 'Em Doca', 'Concluído'];
+      const truck = state.trucks.find(t => t.id === id);
+      if (!truck) return;
+      const nextIdx = (order.indexOf(truck.status) + 1) % order.length;
+      truck.status = order[nextIdx];
+      saveState();
+      renderAll();
+      showToast(`Status alterado para: ${truck.status}`);
+    }
+
+    function deleteTruck(id) {
+      state.trucks = state.trucks.filter(t => t.id !== id);
+      saveState();
+      renderAll();
+      showToast('Registro de caminhão removido.');
+    }
+
+    // =========================================================================
+    // INVENTÁRIO (APENAS ITEM E QUANTIDADE)
+    // =========================================================================
+    function addOrUpdateInventory(e) {
+      e.preventDefault();
+      const date = document.getElementById('end-date').value || getTodayISO();
+      const item = document.getElementById('inv-item-name').value.trim();
+      const qty = Number(document.getElementById('inv-item-qty').value);
+
+      if (!item || isNaN(qty) || qty < 0) {
+        showToast('Informe o nome do item e uma quantidade válida.', 'error');
+        return;
+      }
+
+      const existing = state.inventory.find(
+        i => i.date === date && i.item.toLowerCase() === item.toLowerCase()
+      );
+
+      if (existing) {
+        existing.qty = qty;
+        showToast(`Quantidade de "${existing.item}" atualizada!`);
+      } else {
+        state.inventory.unshift({
+          id: Date.now(),
+          date,
+          item,
+          qty
+        });
+        showToast(`Item "${item}" adicionado ao inventário!`);
+      }
+
+      saveState();
+      document.getElementById('inv-item-name').value = '';
+      document.getElementById('inv-item-qty').value = '';
+      renderAll();
+    }
+
+    function adjustInventoryQty(id, delta) {
+      const inv = state.inventory.find(i => i.id === id);
+      if (!inv) return;
+      inv.qty = Math.max(0, inv.qty + delta);
+      saveState();
+      renderAll();
+    }
+
+    function deleteInventory(id) {
+      state.inventory = state.inventory.filter(i => i.id !== id);
+      saveState();
+      renderAll();
+      showToast('Item removido do inventário.');
+    }
+
+    // =========================================================================
+    // RENDERIZAÇÃO DA TELA
+    // =========================================================================
+    function renderAll() {
+      const startDate = document.getElementById('start-date').value;
+      const endDate = document.getElementById('end-date').value;
+      const periodBR = formatPeriodBR(startDate, endDate);
+
+      document.getElementById('label-date-trucks').textContent = periodBR;
+      document.getElementById('label-date-inv').textContent = periodBR;
+
+      const dayTrucks = state.trucks.filter(t => isDateInRange(t.date, startDate, endDate));
+      const dayInventory = state.inventory.filter(i => isDateInRange(i.date, startDate, endDate));
+
+      // Resumo superior
+      const recCount = dayTrucks.filter(t => t.type === 'Recebimento').length;
+      const expCount = dayTrucks.filter(t => t.type === 'Expedição').length;
+      const totalStock = dayInventory.reduce((acc, i) => acc + i.qty, 0);
+
+      document.getElementById('stat-rec').textContent = recCount;
+      document.getElementById('stat-exp').textContent = expCount;
+      document.getElementById('stat-inv').textContent = totalStock.toLocaleString('pt-BR');
+      document.getElementById('trucks-count-badge').textContent = `${dayTrucks.length} veículo(s)`;
+      document.getElementById('inv-count-badge').textContent = `${dayInventory.length} iten(s)`;
+
+      // Tabela de Caminhões
+      const trucksBody = document.getElementById('trucks-table-body');
+      if (dayTrucks.length === 0) {
+        trucksBody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs sm:text-sm">Nenhum caminhão cadastrado no período de ${periodBR}.</td></tr>`;
+      } else {
+        trucksBody.innerHTML = dayTrucks.map(t => {
+          const isRec = t.type === 'Recebimento';
+          const statusClass = t.status === 'Concluído'
+            ? 'bg-emerald-100 text-emerald-700'
+            : t.status === 'Em Doca'
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-slate-200 text-slate-700';
+
+          const itemsList = Array.isArray(t.items) ? t.items : [];
+          const totalQty = itemsList.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+          const itemsHtml = itemsList.map(it => `
+            <div class="flex items-center justify-between gap-2 text-xs py-0.5">
+              <span class="font-medium text-slate-800">• ${it.item}</span>
+              <span class="font-semibold text-slate-600 whitespace-nowrap">${Number(it.qty).toLocaleString('pt-BR')} un.</span>
+            </div>
+          `).join('');
+
+          return `
+            <tr class="hover:bg-slate-50 align-top">
+              <td class="py-3 px-4 text-xs text-slate-500 font-medium whitespace-nowrap">${formatDateBR(t.date)}</td>
+              <td class="py-3 px-4 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${isRec ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}">
+                  ${t.type}
+                </span>
+              </td>
+              <td class="py-3 px-4 font-semibold text-slate-800">${t.partner || '-'}</td>
+              <td class="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">${t.plate}</td>
+              <td class="py-3 px-4 text-slate-600">${t.driver}</td>
+              <td class="py-3 px-4 min-w-[200px]">
+                <div class="divide-y divide-slate-100">${itemsHtml}</div>
+              </td>
+              <td class="py-3 px-4 text-right font-extrabold text-slate-900 whitespace-nowrap">${totalQty.toLocaleString('pt-BR')}</td>
+              <td class="py-3 px-4 text-center whitespace-nowrap">
+                <button onclick="cycleTruckStatus(${t.id})" title="Clique para mudar o status" class="px-2.5 py-1 rounded-full text-[11px] font-bold ${statusClass} hover:opacity-80 transition">
+                  ${t.status}
+                </button>
+              </td>
+              <td class="py-3 px-4 text-center">
+                <button onclick="deleteTruck(${t.id})" title="Excluir" class="text-slate-400 hover:text-rose-600 p-1 transition">
+                  <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // Tabela de Inventário (Apenas Item e Quantidade)
+      const invBody = document.getElementById('inventory-table-body');
+      if (dayInventory.length === 0) {
+        invBody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400 text-xs sm:text-sm">Nenhum item de inventário lançado no período de ${periodBR}.</td></tr>`;
+      } else {
+        invBody.innerHTML = dayInventory.map(i => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 text-xs text-slate-500 font-medium whitespace-nowrap">${formatDateBR(i.date)}</td>
+            <td class="py-3 px-4 font-semibold text-slate-800">${i.item}</td>
+            <td class="py-3 px-4 text-right font-extrabold text-slate-900 text-sm sm:text-base">${i.qty.toLocaleString('pt-BR')}</td>
+            <td class="py-3 px-4 text-center whitespace-nowrap">
+              <div class="inline-flex items-center gap-1">
+                <button onclick="adjustInventoryQty(${i.id}, -10)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">-10</button>
+                <button onclick="adjustInventoryQty(${i.id}, 10)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">+10</button>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-center">
+              <button onclick="deleteInventory(${i.id})" title="Excluir" class="text-slate-400 hover:text-rose-600 p-1 transition">
+                <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      lucide.createIcons();
+      refreshAllTruckItemSelects();
+    }
+
+    // =========================================================================
+    // GERADOR DE RELATÓRIO PDF DO PERÍODO SELECIONADO
+    // =========================================================================
+    function generatePDFReport() {
+      const startDate = document.getElementById('start-date').value;
+      const endDate = document.getElementById('end-date').value;
+      const periodBR = formatPeriodBR(startDate, endDate);
+
+      const dayTrucks = state.trucks.filter(t => isDateInRange(t.date, startDate, endDate));
+      const dayInventory = state.inventory.filter(i => isDateInRange(i.date, startDate, endDate));
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+
+      // Cabeçalho do PDF
+      doc.setFillColor(15, 23, 42); // Slate 900
+      doc.rect(0, 0, 210, 28, 'F');
+
+      doc.setTextColor(245, 158, 11); // Amber 500
+      doc.setFontSize(16);
+      doc.setFont('helvetica', 'bold');
+      doc.text('CD EMBALLERGE - RELATÓRIO OPERACIONAL', 14, 13);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Período: ${periodBR}   |   Material: Caixas de Papelão`, 14, 21);
+
+      // Resumo Executivo
+      const recTotal = dayTrucks.filter(t => t.type === 'Recebimento').length;
+      const expTotal = dayTrucks.filter(t => t.type === 'Expedição').length;
+      const invTotalQty = dayInventory.reduce((s, i) => s + i.qty, 0);
+
+      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Resumo do Período:   Recebimentos: ${recTotal} caminhões   |   Expedições: ${expTotal} caminhões   |   Total Inventário: ${invTotalQty.toLocaleString('pt-BR')} un.`, 14, 38);
+
+      // Tabela 1: Recebimento e Expedição (Caminhões)
+      doc.setFontSize(12);
+      doc.text('1. Movimentação de Caminhões (Recebimento e Expedição)', 14, 48);
+
+      const truckRows = dayTrucks.length > 0
+        ? dayTrucks.map(t => {
+            const itemsList = Array.isArray(t.items) ? t.items : [];
+            const totalQty = itemsList.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+            const itemsFormatted = itemsList
+              .map(it => `- ${it.item}: ${Number(it.qty).toLocaleString('pt-BR')} un.`)
+              .join('\n');
+            return [formatDateBR(t.date), t.type, t.partner || '-', t.plate, t.driver, itemsFormatted, totalQty.toLocaleString('pt-BR'), t.status];
+          })
+        : [['-', '-', '-', '-', 'Nenhuma movimentação registrada neste período', '-', '-', '-']];
+
+      doc.autoTable({
+        startY: 52,
+        head: [['Data', 'Operação', 'Cliente / Fornecedor', 'Placa', 'Motorista / Transp.', 'Materiais (Itens e Qtd)', 'Total Un.', 'Status']],
+        body: truckRows,
+        theme: 'grid',
+        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold' },
+        styles: { fontSize: 7.5, cellPadding: 2, valign: 'middle' },
+        columnStyles: { 6: { halign: 'right', fontStyle: 'bold' } }
+      });
+
+      // Tabela 2: Inventário (Item e Quantidade)
+      const nextY = doc.lastAutoTable.finalY + 12;
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.text('2. Posição de Inventário (Item e Quantidade)', 14, nextY);
+
+      const invRows = dayInventory.length > 0
+        ? dayInventory.map(i => [formatDateBR(i.date), i.item, i.qty.toLocaleString('pt-BR')])
+        : [['-', 'Nenhum item registrado no inventário neste período', '-']];
+
+      doc.autoTable({
+        startY: nextY + 4,
+        head: [['Data', 'Item (Caixa de Papelão)', 'Quantidade']],
+        body: invRows,
+        theme: 'grid',
+        headStyles: { fillColor: [217, 119, 6], textColor: 255, fontStyle: 'bold' },
+        styles: { fontSize: 9, cellPadding: 3 },
+        columnStyles: { 2: { halign: 'right', fontStyle: 'bold' } }
+      });
+
+      // Rodapé com assinatura
+      const finalY = doc.lastAutoTable.finalY + 20;
+      doc.setFontSize(9);
+      doc.setTextColor(100);
+      doc.text('__________________________________________', 14, finalY);
+      doc.text('Assinatura da Liderança / Conferente - CD Emballerge', 14, finalY + 5);
+      doc.text(`Emitido em: ${new Date().toLocaleString('pt-BR')}`, 140, finalY + 5);
+
+      const fileSuffix = startDate === endDate ? startDate : `${startDate}_a_${endDate}`;
+      doc.save(`Relatorio_CD_Emballerge_${fileSuffix}.pdf`);
+      showToast(`Relatório PDF (${periodBR}) baixado!`);
+    }
+
+    // Inicialização
+    window.addEventListener('DOMContentLoaded', () => {
+      const today = getTodayISO();
+      document.getElementById('start-date').value = today;
+      document.getElementById('end-date').value = today;
+      updatePartnerLabel();
+      resetTruckItemRows();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
+```
